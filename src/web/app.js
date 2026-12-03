@@ -45,7 +45,7 @@ function fmtTime(value) { // 入参：ISO 字符串
 /** 统一的接口调用：自动带 token、解析统一响应。 */
 async function api(path, options = {}) { // 入参：路径与 fetch 选项
   const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {}); // 默认 JSON
-  if (state.token) headers.Authorization = "Bearer " + state.token; // 附加 token
+  if (state.token) { headers.Authorization = "Bearer " + state.token; headers["X-Auth-Token"] = state.token; } // 双通道：Authorization 供本地直连，X-Auth-Token 避免被发布平台的代理改写
   const res = await fetch(path, Object.assign({}, options, { headers })); // 发起请求
   let body = null; // 响应体
   try { body = await res.json(); } catch { body = { ok: false, error: { code: "INTERNAL", msg: "响应不是 JSON" } }; } // 容错
@@ -667,7 +667,7 @@ async function loadRetention() { // 无入参
 
 /** 导出审计 CSV（带 token，走 blob 下载）。 */
 async function exportAudit() { // 无入参
-  const res = await fetch("/api/audit/export", { headers: { Authorization: "Bearer " + state.token } }); // 直接请求
+  const res = await fetch("/api/audit/export", { headers: { Authorization: "Bearer " + state.token, "X-Auth-Token": state.token } }); // 直接请求（双通道与 api() 一致）
   if (!res.ok) { toast("导出失败：" + res.status, "error"); return; } // 失败
   const blob = await res.blob(); // 二进制
   const url = URL.createObjectURL(blob); // 临时地址

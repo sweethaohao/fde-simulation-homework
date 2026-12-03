@@ -51,17 +51,28 @@ ROLE_NAMES: dict[str, str] = {
 
 
 def _bearer(request: Request) -> str:
-    """从请求头取 Bearer token。
+    """从请求头取 token。
 
     入参：request FastAPI 请求。
     出参：token 字符串。
     失败时的行为：缺失或格式错误抛 AppError(AUTH_REQUIRED, 401)。
+
+    为什么优先读 X-Auth-Token：项目发布到公网后，反向代理会用 Authorization
+    承载它自己的会话令牌（实测云端收到的是 `Bearer sit_...`），把应用签发的 JWT
+    覆盖掉。自定义头不会被改写，因此作为首选；Authorization 保留给本地直连、
+    冒烟脚本与单测使用。
     """
 
-    header = request.headers.get("Authorization", "")  # 读取授权头
+    alt = request.headers.get("X-Auth-Token", "").strip()  # 首选：不会被代理改写的自定义头
+    if alt:  # 有值就直接用
+        return alt
+    header = request.headers.get("Authorization", "")  # 回退：本地/测试的 Bearer 方案
     if not header.startswith("Bearer "):  # 只接受 Bearer 方案
         raise AppError(ErrorCode.AUTH_REQUIRED, "请先登录", status=401)  # 未登录
-    return header[7:].strip()  # 去掉前缀
+    token = header[7:].strip()  # 去掉前缀
+    if token.count(".") != 2:  # 不是三段式 JWT，说明被代理改写，按未登录处理
+        raise AppError(ErrorCode.AUTH_REQUIRED, "请先登录", status=401)
+    return token
 
 
 def get_current_user(request: Request) -> dict:
