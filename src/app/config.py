@@ -49,7 +49,7 @@ class LlmConfig:
     embed_model: str = "nomic-embed-text"  # 本地嵌入模型
     api_base: str = "https://api.deepseek.com"  # DeepSeek OpenAI 兼容端点
     api_key_env: str = "DEEPSEEK_API_KEY"  # API key 所在环境变量名（不入库、不写日志）
-    api_model: str = "deepseek-chat"  # 线上生成模型
+    api_model: str = "deepseek-chat"  # 线上生成模型（该端点另有 flash / v4-pro 推理型，易把额度耗在 reasoning）
     api_timeout_seconds: int = 45  # 线上单次请求超时
     think: bool = False  # 必须 false，否则 content 为空
     temperature: float = 0.2  # 采样温度

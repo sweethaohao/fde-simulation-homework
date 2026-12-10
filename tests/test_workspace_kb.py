@@ -162,13 +162,16 @@ def test_llm_config_requires_admin(client, headers) -> None:
     assert res.status_code == 200 and res.json()["data"]["provider"] in ("ollama", "deepseek")  # 字段齐全
 
 
-def test_llm_key_not_echoed(client, headers) -> None:
+def test_llm_key_not_echoed(client, headers, monkeypatch) -> None:
     """保存 key 后接口只回尾号，不回明文。
 
-    入参：client；headers。
+    入参：client；headers；monkeypatch 用于临时清掉环境变量里的 key
+          （环境变量优先级高于面板，不清理则断言的是环境变量而非面板写入值）。
     出参：无。
     失败时的行为：断言失败。
     """
+
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)  # 只测面板写入路径
 
     secret = "sk-test-1234567890abcdef"  # 测试用假 key
     res = client.post(

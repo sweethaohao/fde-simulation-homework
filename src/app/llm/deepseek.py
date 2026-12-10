@@ -35,6 +35,19 @@ def api_key(explicit: str | None = None) -> str:
     return (os.environ.get(settings.llm.api_key_env, "") or "").strip()  # 其次读环境变量
 
 
+def _max_tokens(format_json: bool) -> int:
+    """按任务类型给 max_tokens。
+
+    入参：format_json 是否要求 JSON 输出。
+    出参：生成上限。JSON 任务（补货建议）留足 reasoning + 正文的空间，
+          否则会被推理过程吃满额度、正文为空。
+    失败时的行为：不抛异常。
+    """
+
+    base = max(1, int(settings.llm.num_predict))  # 配置值兜底
+    return max(base, 900) if format_json else base  # JSON 任务抬到 900
+
+
 def chat(messages: list[dict], format_json: bool = True, *, api_base: str | None = None,
          model: str | None = None, key: str | None = None, timeout: int | None = None) -> dict:
     """调用 DeepSeek 对话接口。
@@ -49,33 +62,44 @@ def chat(messages: list[dict], format_json: bool = True, *, api_base: str | None
         raise LlmUnavailable("未配置 DeepSeek API key")
     base = (api_base or settings.llm.api_base).rstrip("/")  # 端点去掉尾部斜杠
     used_model = model or settings.llm.api_model  # 模型名
-    payload: dict[str, Any] = {
-        "model": used_model,
-        "messages": messages,
-        "temperature": settings.llm.temperature,  # 与本地保持同一采样参数
-        "max_tokens": settings.llm.num_predict,
-        "stream": False,
-    }
-    if format_json:  # 建议 Agent 需要可直接解析的 JSON
-        payload["response_format"] = {"type": "json_object"}  # OpenAI 兼容的 JSON 模式
+    budget = _max_tokens(format_json)  # 首次生成额度
+    # 刻意不发 response_format={"type":"json_object"}：该端点在 JSON 模式下会把全部额度耗在
+    # reasoning 上，content 为空、finish_reason=length（实测 420/1200 两档均如此）。
+    # JSON 约束改由系统提示词承担，解析端已容忍 ```json 代码块与前后缀说明。
     started = time.perf_counter()  # 开始计时
-    try:
-        with httpx.Client(timeout=timeout or settings.llm.api_timeout_seconds) as client:  # 独立连接
-            resp = client.post(
-                f"{base}/chat/completions",
-                json=payload,
-                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-            )
-            resp.raise_for_status()
-            body = resp.json()
-    except (httpx.HTTPError, ValueError) as exc:  # 网络/解析异常统一降级
-        raise LlmUnavailable(str(exc)) from exc
-    choices = body.get("choices") or []  # 兼容缺字段
-    if not choices:  # 无候选视为失败
-        raise LlmUnavailable("模型未返回候选结果")
-    content = ((choices[0].get("message") or {}).get("content") or "").strip()  # 正文
+    body: dict[str, Any] = {}
+    content = ""
+    for attempt in range(2):  # 额度耗尽导致空正文时，放大额度重试一次（推理型模型会吃满额度）
+        payload: dict[str, Any] = {
+            "model": used_model,
+            "messages": messages,
+            "temperature": settings.llm.temperature,  # 与本地保持同一采样参数
+            "max_tokens": budget,
+            "stream": False,
+        }
+        try:
+            with httpx.Client(timeout=timeout or settings.llm.api_timeout_seconds) as client:  # 独立连接
+                resp = client.post(
+                    f"{base}/chat/completions",
+                    json=payload,
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                )
+                resp.raise_for_status()
+                body = resp.json()
+        except (httpx.HTTPError, ValueError) as exc:  # 网络/解析异常统一降级
+            raise LlmUnavailable(str(exc)) from exc
+        choices = body.get("choices") or []  # 兼容缺字段
+        if not choices:  # 无候选视为失败
+            raise LlmUnavailable("模型未返回候选结果")
+        choice = choices[0]  # 首个候选
+        content = ((choice.get("message") or {}).get("content") or "").strip()  # 正文
+        if content:  # 拿到正文就结束
+            break
+        if choice.get("finish_reason") != "length":  # 不是额度问题，重试也没意义
+            break
+        budget = budget * 3  # 放大额度再试一次
     if not content:  # 空内容按失败处理，避免下游解析出空建议
-        raise LlmUnavailable("模型返回空 content")
+        raise LlmUnavailable("模型返回空 content（额度耗尽或输出为空）")
     usage = body.get("usage") or {}  # token 统计
     return {
         "content": content,
@@ -97,10 +121,10 @@ def embed(texts: list[str]) -> list[list[float]]:
     raise LlmUnavailable("DeepSeek 不提供嵌入接口，检索降级为 FTS5")
 
 
-def health(*, api_base: str | None = None, key: str | None = None) -> dict:
+def health(*, api_base: str | None = None, key: str | None = None, model: str | None = None) -> dict:
     """探测线上模型是否可用。
 
-    入参：api_base / key 可覆盖当前配置（管理面板校验时用）。
+    入参：api_base / key / model 可覆盖当前配置（管理面板校验时用）。
     出参：{ok, detail, models}。
     失败时的行为：不抛异常，返回 ok=false 与原因。
     """
@@ -116,5 +140,5 @@ def health(*, api_base: str | None = None, key: str | None = None) -> dict:
             names = [m.get("id") for m in resp.json().get("data", [])]  # 可用模型
     except (httpx.HTTPError, ValueError) as exc:  # 探测失败
         return {"ok": False, "detail": str(exc)[:200], "models": []}
-    wanted = settings.llm.api_model  # 期望模型
+    wanted = model or settings.llm.api_model  # 期望模型（运行时配置优先）
     return {"ok": bool(names), "detail": "" if names else "端点未返回模型列表", "models": names[:20], "model_ready": wanted in names}

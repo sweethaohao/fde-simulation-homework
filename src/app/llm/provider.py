@@ -172,7 +172,7 @@ def health() -> dict:
 
     conf = effective()  # 当前配置
     if conf["provider"] == "deepseek":  # 线上
-        probe = deepseek.health(api_base=conf["base_url"], key=_api_key())  # 探测运行时端点
+        probe = deepseek.health(api_base=conf["base_url"], key=_api_key(), model=conf["model"])  # 探测运行时端点
     else:  # 本地
         probe = ollama.health()
     return {**probe, "provider": conf["provider"], "model": conf["model"]}

@@ -24,7 +24,7 @@ fi
 #    真实生产应从密钥管理服务注入，不要用这里的值。
 export APP_JWT_SECRET="cloud-demo-store-replenishment-2026-fixed-key-not-for-production"
 # 3) 模型不可达时压缩超时，让降级立即发生，避免请求挂满 120 秒
-export APP_LLM_TIMEOUT="${APP_LLM_TIMEOUT:-3}"
+export APP_LLM_TIMEOUT="${APP_LLM_TIMEOUT:-30}"
 export APP_ENV="${APP_ENV:-prod}"
 # 4) 文件时间戳统一 UTC，避免容器时区导致的日期错位
 export TZ="${TZ:-UTC}"
