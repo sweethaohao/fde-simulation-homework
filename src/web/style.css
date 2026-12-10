@@ -14,6 +14,7 @@
   --info: #1d4ed8; /* 信息 */
   --radius: 12px; /* 统一圆角 */
   --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px rgba(16, 24, 40, .06); /* 卡片阴影 */
+  --bg-soft: #eef2f7; /* 浅底（选中行、待办） */
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; /* 等宽字体（系统内置） */
 }
 
@@ -149,7 +150,7 @@ button, input, select { font: inherit; } /* 表单继承字体 */
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; /* 徽章 */
   border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid transparent; /* 文字 */
 }
-.badge.ok { background: #e7f5f2; color: var(--ok); border-color: #bfe5de; } /* 正常 */
+.badge.ok, .badge.good { background: #e7f5f2; color: var(--ok); border-color: #bfe5de; } /* 正常 */
 .badge.warn { background: #fdf3e3; color: var(--warn); border-color: #f3ddb4; } /* 警示 */
 .badge.bad { background: #fdeaea; color: var(--bad); border-color: #f3c4c4; } /* 拦截 */
 .badge.info { background: #e8eefc; color: var(--info); border-color: #c6d5f8; } /* 信息 */
@@ -261,3 +262,76 @@ button, input, select { font: inherit; } /* 表单继承字体 */
   .brand { min-width: 0; } /* 品牌区收缩 */
   .tabs { width: 100%; overflow-x: auto; } /* 标签可横滑 */
 }
+
+/* ===== 模型状态条：区分本地 Ollama 与线上 DeepSeek ===== */
+.model-pill {
+  display: inline-flex; align-items: center; gap: 6px; /* 圆点 + 文字 */
+  font-size: 12px; color: #cfe0f5; /* 顶部深底上的浅字 */
+  background: rgba(29, 78, 216, .22); /* 半透明信息底 */
+  border: 1px solid rgba(147, 197, 253, .35); /* 细边框 */
+  padding: 5px 10px; border-radius: 999px; /* 胶囊 */
+  white-space: nowrap; /* 不换行 */
+}
+.model-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #93c5fd; } /* 默认点 */
+.model-pill .dot.local { background: #34d399; } /* 本地模型：绿 */
+.model-pill .dot.cloud { background: #fbbf24; } /* 线上模型：琥珀 */
+
+/* ===== 我的工作台 ===== */
+.identity-line { display: flex; align-items: center; gap: 8px; } /* 姓名 + 角色 + 账号 */
+.focus-list { display: grid; gap: 4px; } /* 职责要点 */
+.focus-item { font-size: 12.5px; color: var(--muted); } /* 单条要点 */
+.todo-list { display: grid; gap: 8px; } /* 待办列表 */
+.todo-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; /* 整行可点 */
+  text-align: left; background: #fff; border: 1px solid var(--line); /* 卡片描边 */
+  border-radius: 10px; padding: 10px 12px; cursor: pointer; /* 可点击 */
+  transition: border-color .15s, background .15s; /* 悬停过渡 */
+}
+.todo-item:hover { border-color: #c7d2e2; background: var(--bg-soft); } /* 悬停反馈 */
+.todo-count {
+  min-width: 38px; height: 38px; display: grid; place-items: center; /* 数字块 */
+  border-radius: 9px; background: var(--accent-soft); color: var(--accent); /* 强调配色 */
+  font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; /* 等宽数字 */
+}
+.todo-body { display: flex; flex-direction: column; flex: 1; } /* 标题 + 说明 */
+.todo-go { font-size: 12px; color: var(--info); white-space: nowrap; } /* 跳转提示 */
+.cap-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; } /* 能力清单两列 */
+.cap-item { display: grid; grid-template-columns: 30px 1fr; gap: 2px 8px; align-items: center; font-size: 13px; } /* 徽标 + 名称，说明另起一行 */
+.cap-item .muted { grid-column: 2; } /* 说明对齐名称 */
+.deny-list { display: grid; gap: 10px; } /* 禁止项 */
+.deny-item { border-left: 3px solid var(--bad); padding-left: 10px; display: grid; gap: 2px; font-size: 13px; } /* 红条标注 */
+.domain-list { display: flex; flex-wrap: wrap; gap: 8px; } /* 知识域卡片 */
+.domain-item {
+  display: flex; flex-direction: column; gap: 2px; min-width: 130px; /* 卡片式按钮 */
+  background: #fff; border: 1px solid var(--line); border-radius: 10px; /* 描边 */
+  padding: 8px 12px; cursor: pointer; text-align: left; /* 可点击 */
+}
+.domain-item:hover { border-color: var(--info); } /* 悬停提示可跳转 */
+
+/* ===== 知识库问答 ===== */
+.kb-layout { display: grid; grid-template-columns: 300px 1fr; gap: 14px; align-items: start; } /* 左文档列表、右对话 */
+@media (max-width: 900px) { .kb-layout { grid-template-columns: 1fr; } } /* 窄屏单列 */
+.kb-side { max-height: 620px; overflow: auto; } /* 侧栏滚动 */
+.kb-docs { display: grid; gap: 12px; } /* 知识域分组 */
+.kb-group-head { display: flex; justify-content: space-between; align-items: center; font-weight: 650; font-size: 13px; padding-bottom: 4px; border-bottom: 1px dashed var(--line); } /* 分组标题 */
+.kb-doc { display: flex; flex-direction: column; gap: 2px; padding: 6px 0 6px 8px; border-left: 2px solid var(--line); } /* 文档条目 */
+.kb-doc strong { font-size: 13px; font-weight: 600; } /* 文档名 */
+.kb-doc .muted { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } /* 摘要两行截断 */
+.kb-main { display: flex; flex-direction: column; gap: 10px; } /* 对话容器 */
+.kb-log { display: flex; flex-direction: column; gap: 10px; min-height: 380px; max-height: 520px; overflow: auto; padding: 4px; } /* 对话区 */
+.kb-empty { font-size: 13px; line-height: 2; } /* 空态提示 */
+.kb-msg.user { align-self: flex-end; max-width: 78%; } /* 用户消息右对齐 */
+.kb-msg.bot { align-self: flex-start; max-width: 92%; } /* 回答左对齐 */
+.kb-bubble {
+  background: var(--bg-soft); border: 1px solid var(--line); border-radius: 12px; /* 气泡 */
+  padding: 10px 12px; font-size: 13.5px; line-height: 1.7; /* 可读行高 */
+}
+.kb-msg.user .kb-bubble { background: var(--accent-soft); border-color: #f6d3bd; } /* 用户气泡配色 */
+.kb-bubble.bad { background: #fdeaea; border-color: #f3c4c4; color: var(--bad); } /* 越域/错误 */
+.kb-msg .pill-row { margin-top: 6px; } /* 标记行 */
+.cite { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; margin-top: 6px; background: #fff; } /* 引用卡 */
+.cite summary { cursor: pointer; font-size: 12.5px; } /* 可折叠标题 */
+.cite > div { margin-top: 6px; } /* 展开内容 */
+.kb-form { display: flex; gap: 8px; } /* 输入行 */
+.kb-form input { flex: 1; border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; } /* 输入框 */
+.kb-form input:focus { outline: 2px solid #c6d5f8; } /* 聚焦提示 */

@@ -11,7 +11,7 @@ import math  # 余弦相似度
 import re  # 中文切分
 
 from ..config import settings  # top_k 等参数
-from ..llm import ollama  # 嵌入调用
+from ..llm import provider  # 嵌入调用（本地 Ollama 有嵌入；线上 DeepSeek 无 → 降级 FTS5）
 
 CJK_RE = re.compile(r"[\u4e00-\u9fff]+")  # 连续中文片段
 WORD_RE = re.compile(r"[a-zA-Z0-9_\-\.]+")  # 英文/编号片段
@@ -114,8 +114,8 @@ def _vector_search(conn, query: str, top_k: int) -> tuple[list[dict], str]:
     """
 
     try:
-        qvec = ollama.embed([query])[0]  # 查询向量
-    except ollama.LlmUnavailable:  # 模型未就绪 → 降级
+        qvec = provider.embed([query])[0]  # 查询向量
+    except provider.LlmUnavailable:  # 模型未就绪 → 降级
         return [], settings.retrieval.fallback
     rows = conn.execute("SELECT node_id, vector FROM graph_embeddings").fetchall()  # 全部节点向量（规模小）
     scored: list[tuple[float, str]] = []  # (分数, 节点)

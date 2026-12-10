@@ -36,6 +36,11 @@ ROLE_ACTIONS: dict[str, set[str]] = {
     "audit.export": {"admin"},
     "users.manage": {"admin"},
     "agents.view": {"admin", "ops_director", "loss_manager", "data_engineer"},
+    # 知识库与问答：七个角色都能问，但只能问到「自己知识域 + 自己数据域」的内容
+    "kb.view": {"admin", "ops_director", "loss_manager", "planner", "store_manager", "logistics", "data_engineer"},
+    "qa.ask": {"admin", "ops_director", "loss_manager", "planner", "store_manager", "logistics", "data_engineer"},
+    # 模型接入：只有管理员能改（改错会让所有人的建议链路失效）
+    "llm.configure": {"admin"},
 }
 
 # 角色中文名，前端与审计共用

@@ -10,6 +10,7 @@ from ..agents.registry import registry_payload  # Agent 注册表
 from ..db import get_conn, now_iso  # 数据库
 from ..deps import ROLE_NAMES, allowed_store_ids, get_current_user, require_action  # 权限
 from ..errors import AppError, ErrorCode, ok  # 统一响应
+from ..llm import provider  # 模型接入配置
 from ..security import hash_password  # 口令哈希
 from ..services import metrics as metrics_service  # 就绪度
 from ..services.audit import write_audit  # 留痕
@@ -207,3 +208,82 @@ def guardrail_rules(user: dict = Depends(get_current_user), enabled_only: bool =
     if enabled_only:  # 当前实现全部启用
         payload["rules"] = [r for r in payload["rules"] if True]
     return ok(payload)  # 统一成功
+
+
+class LlmIn(BaseModel):
+    """模型接入配置入参（全部可选，只改传入项）。"""
+
+    provider: str | None = Field(default=None, description="ollama | deepseek")  # 模型来源
+    api_base: str | None = Field(default=None, max_length=200)  # 线上端点
+    api_model: str | None = Field(default=None, max_length=64)  # 线上模型名
+    api_key: str | None = Field(default=None, max_length=200)  # API key（只写不读）
+
+
+def _validate_api_base(api_base: str) -> str:
+    """校验线上端点，避免把 key 发到任意地址（SSRF 与凭证外泄）。
+
+    入参：api_base 待校验地址。
+    出参：规范化后的地址。
+    失败时的行为：非 https（本地调试除外）或格式非法时抛 422。
+    """
+
+    value = (api_base or "").strip().rstrip("/")  # 规范化
+    if not value.startswith(("https://", "http://127.0.0.1", "http://localhost")):  # 只允许 https 或本机
+        raise AppError(ErrorCode.VALIDATION_ERROR, "端点必须是 https:// 开头（本地调试可用 127.0.0.1）", status=422)
+    return value
+
+
+@router.get("/llm")
+def get_llm(user: dict = Depends(get_current_user)) -> dict:
+    """读取当前模型接入配置（不含 key 明文）。
+
+    入参：user。
+    出参：统一响应，含 provider、端点、模型与 key 是否配置。
+    失败时的行为：非管理员 403。
+    """
+
+    require_action(user, "llm.configure")  # 只有管理员能改/看配置
+    return ok(provider.effective())
+
+
+@router.post("/llm")
+def set_llm(payload: LlmIn, user: dict = Depends(get_current_user)) -> dict:
+    """保存模型接入配置（运行时生效，无需重新部署）。
+
+    入参：payload 配置项；user 管理员。
+    出参：统一响应，含保存后的配置与连通性探测。
+    失败时的行为：provider 非法 422；端点非法 422；写库异常 500。
+    """
+
+    require_action(user, "llm.configure")  # 动作权限
+    try:
+        saved = provider.save(
+            provider=payload.provider,
+            api_base=_validate_api_base(payload.api_base) if payload.api_base else None,
+            api_model=payload.api_model,
+            api_key=(payload.api_key or "").strip() or None,  # 空串表示不改
+            actor=user["user_id"],
+        )
+    except ValueError as exc:  # provider 非法
+        raise AppError(ErrorCode.VALIDATION_ERROR, str(exc), status=422) from exc
+    with get_conn() as conn:  # 留痕：只记来源与模型名，绝不记 key
+        write_audit(
+            conn, actor=user, action="llm.configure", resource="llm", resource_id=saved["provider"],
+            decision="allow", detail={"provider": saved["provider"], "model": saved["model"],
+                                      "base_url": saved["base_url"], "key_set": saved["key_set"]},
+        )
+    probe = provider.health()  # 立即探测，前端可直接看到结果
+    return ok({"config": provider.effective(), "health": probe})
+
+
+@router.post("/llm/test")
+def test_llm(user: dict = Depends(get_current_user)) -> dict:
+    """探测当前模型是否可用。
+
+    入参：user。
+    出参：统一响应，含 ok/detail/models。
+    失败时的行为：不抛异常（探测失败是正常结果）。
+    """
+
+    require_action(user, "llm.configure")  # 动作权限
+    return ok(provider.health())

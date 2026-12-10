@@ -118,7 +118,7 @@ function enterApp(payload) { // 入参：登录返回 data
   $("#userbox").hidden = false; // 显示用户区
   $("#user-name").textContent = state.user.display_name + "（" + state.user.username + "）"; // 姓名
   $("#user-role").textContent = state.user.role_name; // 角色
-  loadMe().then(() => switchView("dashboard")); // 拉取动作权限后进看板
+  loadMe().then(() => switchView("workspace")); // 拉取动作权限后进工作台
 }
 
 /** 拉取 /auth/me，补齐可用动作。 */
@@ -143,9 +143,11 @@ function switchView(view) { // 入参：视图名
   state.view = view; // 记录
   $$(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.view === view)); // 标签态
   $$(".view").forEach((node) => node.classList.toggle("active", node.id === "view-" + view)); // 视图态
+  if (view === "workspace") loadWorkspace(); // 工作台
   if (view === "dashboard") loadDashboard(); // 看板
   if (view === "trace") loadTrace(); // 溯源
   if (view === "replenish") loadReplenish(); // 补货
+  if (view === "kb") loadKb(); // 知识问答
   if (view === "admin") loadAdmin(); // 管理
 }
 
@@ -583,6 +585,7 @@ async function loadAdmin() { // 无入参
   await loadReadinessDetail(); // 就绪度（所有角色可见）
   if (can("agents.view")) { await loadAgents(); } // Agent 注册表
   if (can("guardrail.view")) { await loadGuardrailRules(); } // 兜底规则
+  if (can("llm.configure")) { await loadLlm(); } else { $("#llm-form").style.display = "none"; $("#llm-state").textContent = "仅管理员可配置"; } // 模型接入
 }
 
 /** 加载账号列表。 */
@@ -729,6 +732,182 @@ async function loadGuardrailRules() { // 无入参
     <p class="muted small">命中即停（${esc(d.stop_actions_on_hit)}）：不返回建议量，只落 STOPPED 单并留痕；不做模型判定。</p>`; // 渲染
 }
 
+/* ========== 我的工作台 ========== */
+/** 更新顶部模型状态条。 */
+function updateModelPill(model) { // 入参：workspace/me 返回的 model
+  if (!model) return; // 无数据不动
+  const isLocal = model.provider === "ollama"; // 本地 or 线上
+  $("#model-text").textContent = "模型：" + model.provider_label + " · " + model.model; // 展示来源与模型名
+  $("#model-dot").className = "dot " + (isLocal ? "local" : "cloud"); // 颜色区分
+  $("#model-pill").title = (model.local_equivalent || "") + (model.key_set ? "" : "（未配置 key）"); // 悬停看说明
+}
+
+/** 加载工作台：角色卡、能力、禁止项、待办、知识域、权限矩阵。 */
+async function loadWorkspace() { // 无入参
+  const body = await api("/api/workspace/me"); // 请求
+  if (!body.ok) { toast((body.error && body.error.msg) || "工作台加载失败", "bad"); return; } // 失败
+  const d = body.data; // 数据
+  updateModelPill(d.model); // 顶部状态条
+  $("#ws-duty").textContent = d.duty; // 职责一句话
+  const scopeText = d.scope.type === "global" ? "全局（全部门店）"
+    : d.scope.type === "region" ? "区域 · " + d.scope.value
+    : "门店 · " + d.scope.value; // 数据域人话
+  const storeChips = (d.scope.stores || []).map((s) => `<span class="badge info">${esc(s.store_id)} ${esc(s.name)}</span>`).join(""); // 可见门店
+  $("#ws-identity").innerHTML = ` <!-- 身份卡 -->
+    <div class="identity-line"><strong>${esc(d.user.display_name)}</strong>
+      <span class="badge good">${esc(d.user.role_name)}</span>
+      <span class="muted small">${esc(d.user.username)}</span></div>
+    <div class="muted small" style="margin-top:6px">数据域：${esc(scopeText)}（可见 ${(d.scope.stores || []).length} 家门店）</div>
+    <div class="pill-row" style="margin-top:8px">${storeChips || '<span class="muted small">无可见门店</span>'}</div>
+    <div class="focus-list" style="margin-top:10px">${(d.focus || []).map((f) => `<div class="focus-item">· ${esc(f)}</div>`).join("")}</div>`;
+  $("#ws-todos").innerHTML = (d.todos || []).length
+    ? d.todos.map((t) => `<button class="todo-item" type="button" data-view="${esc(t.view)}">
+        <span class="todo-count">${Number(t.count) || 0}</span>
+        <span class="todo-body"><strong>${esc(t.title)}</strong><span class="muted small">${esc(t.hint || "")}</span></span>
+        <span class="todo-go">去处理 →</span></button>`).join("")
+    : '<p class="muted">当前没有与你角色相关的待办。</p>'; // 待办
+  $$("#ws-todos .todo-item").forEach((btn) => { btn.onclick = () => switchView(btn.dataset.view); }); // 点击跳转
+  $("#ws-can").innerHTML = (d.capabilities || []).map((c) => `<div class="cap-item">
+      <span class="badge good">可</span><strong>${esc(c.label)}</strong>
+      <span class="muted small">${esc(c.desc)}</span></div>`).join("") || '<p class="muted">未授予任何动作。</p>'; // 能力
+  $("#ws-cannot").innerHTML = (d.denied || []).map((c) => `<div class="deny-item">
+      <span class="badge bad">不可</span><strong>${esc(c.what)}</strong>
+      <div class="muted small">${esc(c.why)}</div></div>`).join("") || '<p class="muted">没有额外限制。</p>'; // 禁止项
+  $("#ws-domains").innerHTML = (d.kb_domains || []).map((k) => `<button class="domain-item" type="button" data-domain="${esc(k.domain)}">
+      <strong>${esc(k.label)}</strong><span class="muted small">${Number(k.doc_count) || 0} 份文档</span></button>`).join("") || '<p class="muted">无可见知识域。</p>'; // 知识域
+  $$("#ws-domains .domain-item").forEach((btn) => { btn.onclick = () => { switchView("kb"); $("#kb-domain").value = btn.dataset.domain; loadKb(); }; }); // 跳到问答并带上域
+  const roles = await api("/api/workspace/roles"); // 权限矩阵
+  if (roles.ok) renderMatrix(roles.data); // 渲染
+}
+
+/** 渲染全角色权限矩阵。 */
+function renderMatrix(d) { // 入参：/workspace/roles 返回
+  const order = d.actions.map((a) => a.action); // 列顺序与表头一致
+  $("#ws-matrix tbody").innerHTML = d.roles.map((r) => {
+    const cells = order.map((a) => r.allowed[a]
+      ? '<td><span class="badge good">✓</span></td>'
+      : '<td><span class="badge muted">—</span></td>').join(""); // 允许/不允许
+    const mine = r.role === state.user.role ? ' style="background:var(--bg-soft)"' : ""; // 高亮自己
+    return `<tr${mine}><td><strong>${esc(r.role_name)}</strong></td><td class="muted small">${esc(r.duty)}</td>${cells}</tr>`; // 一行
+  }).join("");
+}
+
+/* ========== 知识库问答 ========== */
+/** 加载知识库：我可见的域与文档清单。 */
+async function loadKb() { // 无入参
+  const body = await api("/api/kb/docs"); // 请求
+  if (!body.ok) { $("#kb-docs").innerHTML = `<p class="muted">${esc(body.error && body.error.msg)}</p>`; return; } // 失败
+  const d = body.data; // 数据
+  const select = $("#kb-domain"); // 域下拉
+  const current = select.value; // 保留当前选择
+  select.innerHTML = '<option value="">全部可见域</option>' + (d.domains || []).map((x) => `<option value="${esc(x.domain)}">${esc(x.label)}（${x.doc_count}）</option>`).join(""); // 重建选项
+  select.value = current; // 还原
+  const groups = (d.domains || []).map((dom) => {
+    const docs = (d.documents || []).filter((x) => x.domain === dom.domain); // 该域文档
+    return `<div class="kb-group"><div class="kb-group-head">${esc(dom.label)}<span class="muted small">${docs.length} 份</span></div>
+      ${docs.map((x) => `<div class="kb-doc"><strong>${esc(x.title)}</strong>
+        <span class="muted small">${esc(x.summary || "")}</span></div>`).join("")}</div>`; // 文档卡
+  }).join("");
+  $("#kb-docs").innerHTML = groups || '<p class="muted">当前角色没有可见的知识域。</p>'; // 渲染
+  $("#kb-mode").textContent = "共 " + (d.documents || []).length + " 份文档"; // 概览
+}
+
+/** 追加一条消息到对话区。 */
+function appendKb(kind, html) { // 入参：类型与内容
+  const empty = $("#kb-empty"); if (empty) empty.remove(); // 去掉空态
+  const node = document.createElement("div"); // 消息节点
+  node.className = "kb-msg " + kind; // 样式
+  node.innerHTML = html; // 已转义的内容
+  $("#kb-log").appendChild(node); // 入列
+  $("#kb-log").scrollTop = $("#kb-log").scrollHeight; // 滚到底
+  return node; // 返回节点便于更新
+}
+
+/** 发送提问。 */
+async function askKb(event) { // 入参：表单事件
+  event.preventDefault(); // 阻止默认提交
+  const input = $("#kb-input"); // 输入框
+  const question = input.value.trim(); // 问题
+  if (!question) return; // 空问题
+  input.value = ""; // 清空
+  appendKb("user", `<div class="kb-bubble">${esc(question)}</div>`); // 用户气泡
+  const loading = appendKb("bot", '<div class="kb-bubble muted">Agent 正在查权限内的单据与知识库…</div>'); // 占位
+  const domain = $("#kb-domain").value || null; // 选定域
+  const body = await api("/api/kb/ask", { method: "POST", body: JSON.stringify({ question, domain }) }); // 请求
+  loading.remove(); // 去掉占位
+  if (!body.ok) { // 失败（多为越域 403）
+    const code = (body.error && body.error.code) || "ERROR"; // 错误码
+    const msg = (body.error && body.error.msg) || "提问失败"; // 消息
+    appendKb("bot err", `<div class="kb-bubble bad"><span class="badge bad">${esc(code)}</span> ${esc(msg)}</div>
+      <div class="muted small">这次尝试已写入审计；跨域问题请找对应角色处理。</div>`); // 错误气泡
+    return; // 结束
+  }
+  const d = body.data; // 数据
+  const modeBadge = d.mode === "llm" ? '<span class="badge good">模型回答 · ' + esc(d.provider) + '</span>'
+    : d.mode === "policy" ? '<span class="badge bad">权限边界</span>'
+    : '<span class="badge muted">规则回答 · 模型未接通</span>'; // 模式标记
+  const cites = (d.citations || []).map((c, i) => `<details class="cite">
+      <summary>[${i + 1}] ${esc(c.doc_title)} · ${esc(c.heading)} <span class="badge info">${esc(c.domain_label || c.domain)}</span></summary>
+      <div class="muted small">${esc(c.text)}</div>
+      ${(c.f_codes || []).length ? `<div class="pill-row">${c.f_codes.map((f) => `<span class="badge muted">${esc(f)}</span>`).join("")}</div>` : ""}
+    </details>`).join(""); // 引用卡片
+  const toolChips = (d.tools || []).map((t) => `<span class="badge info">${esc(t)}</span>`).join(""); // 工具链
+  appendKb("bot", `<div class="kb-bubble">${esc(d.answer).replaceAll("\n", "<br />")}</div>
+    <div class="pill-row">${modeBadge}${toolChips}${d.duration_ms ? `<span class="badge muted">${d.duration_ms} ms</span>` : ""}${d.tokens ? `<span class="badge muted">${d.tokens} tokens</span>` : ""}</div>
+    ${cites}`); // 回答 + 引用
+}
+
+/* ========== 模型接入（管理员） ========== */
+/** 读取模型接入配置并填表。 */
+async function loadLlm() { // 无入参
+  const body = await api("/api/admin/llm"); // 请求
+  if (!body.ok) { $("#llm-state").textContent = (body.error && body.error.msg) || "读取失败"; return; } // 失败
+  const c = body.data; // 配置
+  const form = $("#llm-form"); // 表单
+  form.provider.value = c.provider; // 来源
+  form.api_base.value = c.base_url || ""; // 端点
+  form.api_model.value = c.model || ""; // 模型
+  form.api_key.value = ""; // key 只写不读
+  const keyText = c.provider === "ollama" ? "本地模型无需 key"
+    : (c.key_set ? "key 已配置 " + (c.key_hint || "") : "key 未配置"); // 本地与线上语义不同
+  $("#llm-state").textContent = c.provider_label + " · " + c.model + "（" + keyText + "）"; // 状态
+  $("#llm-result").innerHTML = `<span class="muted">${esc(c.local_equivalent || "")}</span>`; // 说明
+}
+
+/** 保存模型接入并立即探测。 */
+async function saveLlm(event) { // 入参：表单事件
+  event.preventDefault(); // 阻止默认
+  const form = $("#llm-form"); // 表单
+  const payload = {
+    provider: form.provider.value, // 来源
+    api_base: form.api_base.value.trim() || null, // 端点
+    api_model: form.api_model.value.trim() || null, // 模型名
+    api_key: form.api_key.value.trim() || null, // key（留空不改）
+  };
+  $("#llm-result").textContent = "保存中…"; // 提示
+  const body = await api("/api/admin/llm", { method: "POST", body: JSON.stringify(payload) }); // 请求
+  if (!body.ok) { $("#llm-result").innerHTML = `<span class="badge bad">失败</span> ${esc((body.error && body.error.msg) || "")}`; return; } // 失败
+  const h = body.data.health || {}; // 探测结果
+  form.api_key.value = ""; // 清空 key 输入
+  $("#llm-state").textContent = body.data.config.provider_label + " · " + body.data.config.model; // 状态
+  $("#llm-result").innerHTML = h.ok
+    ? `<span class="badge good">已接通</span> ${esc((h.models || []).slice(0, 4).join("、"))}`
+    : `<span class="badge bad">未接通</span> ${esc(h.detail || "")}（建议链路会自动降级为规则基线）`; // 结果
+  toast(h.ok ? "模型已接通" : "已保存，但模型当前不可达", h.ok ? "" : "bad"); // 轻提示
+  updateModelPill(body.data.config); // 顶部状态条
+}
+
+/** 仅测试连通。 */
+async function testLlm() { // 无入参
+  $("#llm-result").textContent = "探测中…"; // 提示
+  const body = await api("/api/admin/llm/test", { method: "POST" }); // 请求
+  if (!body.ok) { $("#llm-result").innerHTML = `<span class="badge bad">失败</span> ${esc((body.error && body.error.msg) || "")}`; return; } // 失败
+  const h = body.data; // 结果
+  $("#llm-result").innerHTML = h.ok
+    ? `<span class="badge good">已接通</span> ${esc(h.provider)} / ${esc(h.model)} · ${esc((h.models || []).slice(0, 4).join("、"))}`
+    : `<span class="badge bad">未接通</span> ${esc(h.detail || "")}`; // 展示
+}
+
 /* ========== 事件绑定与启动 ========== */
 /** 绑定所有静态事件。 */
 function bindEvents() { // 无入参
@@ -749,6 +928,7 @@ function bindEvents() { // 无入参
     clearSession(); // 清会话
   };
   $$(".tab").forEach((tab) => { tab.onclick = () => switchView(tab.dataset.view); }); // 标签切换
+  $("#ws-refresh").onclick = () => { loadWorkspace(); loadKb(); }; // 工作台刷新
   $("#dashboard-refresh").onclick = loadDashboard; // 看板刷新
   $("#path-run").onclick = runPath; // 路径查询
   $("#metric-trace-run").onclick = runMetricTrace; // 指标溯源
@@ -761,6 +941,11 @@ function bindEvents() { // 无入参
   $("#audit-refresh").onclick = loadAudit; // 刷新审计
   $("#audit-decision").onchange = loadAudit; // 审计过滤
   $("#audit-export").onclick = exportAudit; // 导出
+  $("#kb-form").onsubmit = askKb; // 提问
+  $("#kb-clear").onclick = () => { $("#kb-log").innerHTML = ""; $("#kb-empty") && $("#kb-empty").remove(); }; // 清空对话
+  $("#kb-domain").onchange = loadKb; // 切换知识域
+  $("#llm-form").onsubmit = saveLlm; // 保存模型接入
+  $("#llm-test").onclick = testLlm; // 测试连通
 }
 
 /** 启动：有 token 则校验会话，否则停在登录页。 */
@@ -777,7 +962,7 @@ async function boot() { // 无入参
   $("#userbox").hidden = false; // 用户区
   $("#user-name").textContent = state.user.display_name + "（" + state.user.username + "）"; // 姓名
   $("#user-role").textContent = state.user.role_name; // 角色
-  switchView("dashboard"); // 进看板
+  switchView("workspace"); // 进工作台
 }
 
 boot(); // 执行启动

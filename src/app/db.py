@@ -274,6 +274,55 @@ CREATE TABLE IF NOT EXISTS data_imports (
   imported_at  TEXT NOT NULL,
   is_synthetic INTEGER NOT NULL DEFAULT 1
 );
+
+-- 运行时配置：模型接入等可在管理面板修改、无需重新部署的项（key 只存值，不记日志）
+CREATE TABLE IF NOT EXISTS app_settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_by TEXT,
+  updated_at TEXT NOT NULL,
+  is_synthetic INTEGER NOT NULL DEFAULT 1
+);
+
+-- 知识库文档：domain 为知识域，roles 为可见角色（片段级权限的上位声明）
+CREATE TABLE IF NOT EXISTS kb_documents (
+  doc_id      TEXT PRIMARY KEY,
+  title       TEXT NOT NULL,
+  domain      TEXT NOT NULL,
+  source_path TEXT,
+  roles       TEXT NOT NULL DEFAULT '["all"]',
+  summary     TEXT,
+  chunk_count INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  is_synthetic INTEGER NOT NULL DEFAULT 1
+);
+
+-- 知识库片段：真正被检索与引用的单位，roles 决定谁能查到
+CREATE TABLE IF NOT EXISTS kb_chunks (
+  chunk_id   TEXT PRIMARY KEY,
+  doc_id     TEXT NOT NULL,
+  seq        INTEGER NOT NULL,
+  heading    TEXT,
+  text       TEXT NOT NULL,
+  domain     TEXT NOT NULL,
+  roles      TEXT NOT NULL DEFAULT '["all"]',
+  f_codes    TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  is_synthetic INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc ON kb_chunks(doc_id);
+
+-- 知识库 FTS5：与图谱索引同法，中文按二元组预切分
+CREATE VIRTUAL TABLE IF NOT EXISTS kb_fts USING fts5(chunk_id UNINDEXED, text);
+
+-- 知识库向量：仅本地嵌入可用时有值，线上缺失即降级 FTS5
+CREATE TABLE IF NOT EXISTS kb_embeddings (
+  chunk_id   TEXT PRIMARY KEY,
+  vector     TEXT NOT NULL,
+  model      TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 """
 
 

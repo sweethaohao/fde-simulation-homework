@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse  # 503 需要自定义状态码
 from ..config import settings  # 应用信息
 from ..db import get_conn  # 数据库探测
 from ..errors import ErrorCode, fail, ok  # 统一响应
-from ..llm import ollama  # 模型探测
+from ..llm import provider  # 模型探测（本地 Ollama / 线上 DeepSeek）
 
 router = APIRouter(prefix="/api", tags=["health"])  # 路由前缀
 STARTED_AT = time.time()  # 进程启动时间
@@ -49,8 +49,9 @@ def ready():
         checks["db"] = {"ok": True, "detail": "sqlite ok"}  # 记录
     except Exception as exc:  # 数据库异常
         checks["db"] = {"ok": False, "detail": str(exc)[:200]}  # 记录原因
-    llm = ollama.health()  # 模型探测
-    checks["llm"] = {"ok": llm["ok"], "detail": llm["detail"], "models": llm["models"]}  # 记录
+    llm = provider.health()  # 模型探测
+    checks["llm"] = {"ok": llm["ok"], "detail": llm["detail"], "models": llm["models"],
+                     "provider": llm["provider"], "model": llm["model"]}  # 记录
     all_ok = db_ok and llm["ok"]  # 两者都就绪才算 ready
     payload = {"status": "ready" if all_ok else "not_ready", "checks": checks, "synthetic": True}  # 汇总
     if not all_ok:  # 未就绪返回 503（部署脚本依赖此语义）

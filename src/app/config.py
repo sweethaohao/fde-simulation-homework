@@ -37,11 +37,20 @@ class DbConfig:
 
 @dataclass
 class LlmConfig:
-    """本地 Ollama 配置。"""
+    """模型接入配置（双 provider）。
 
+    本地部署实际接入 Ollama；线上 MVP 演示使用 DeepSeek API。
+    两者共用同一套 Agent 与提示词，由 provider 字段切换，业务代码不感知。
+    """
+
+    provider: str = "ollama"  # ollama | deepseek
     base_url: str = "http://127.0.0.1:11434"  # Ollama 地址
-    chat_model: str = "qwen3.5:9b"  # 生成模型
-    embed_model: str = "nomic-embed-text"  # 嵌入模型
+    chat_model: str = "qwen3.5:9b"  # 本地生成模型
+    embed_model: str = "nomic-embed-text"  # 本地嵌入模型
+    api_base: str = "https://api.deepseek.com"  # DeepSeek OpenAI 兼容端点
+    api_key_env: str = "DEEPSEEK_API_KEY"  # API key 所在环境变量名（不入库、不写日志）
+    api_model: str = "deepseek-chat"  # 线上生成模型
+    api_timeout_seconds: int = 45  # 线上单次请求超时
     think: bool = False  # 必须 false，否则 content 为空
     temperature: float = 0.2  # 采样温度
     num_ctx: int = 8192  # 上下文窗口
@@ -196,7 +205,10 @@ def _apply_env_overrides(cfg: Settings) -> Settings:
         "APP_PORT": ("app", "port", int),  # 监听端口
         "APP_DB_PATH": ("db", "path", str),  # 数据库路径（测试用）
         "OLLAMA_BASE_URL": ("llm", "base_url", str),  # 模型地址
+        "APP_LLM_PROVIDER": ("llm", "provider", str),  # 模型来源：ollama / deepseek
         "APP_LLM_CHAT_MODEL": ("llm", "chat_model", str),  # 生成模型
+        "DEEPSEEK_API_BASE": ("llm", "api_base", str),  # 线上模型端点
+        "DEEPSEEK_CHAT_MODEL": ("llm", "api_model", str),  # 线上生成模型
         "APP_LLM_TIMEOUT": ("llm", "timeout_seconds", int),  # 超时
         "APP_LLM_NUM_PREDICT": ("llm", "num_predict", int),  # 生成上限
     }

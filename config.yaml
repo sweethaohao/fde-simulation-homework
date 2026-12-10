@@ -12,9 +12,14 @@ db:
   path: "data/mvp.db"             # 运行产物，已在 .gitignore 忽略
 
 llm:
+  provider: "ollama"              # ollama（本地部署，实际接入本机模型）| deepseek（线上演示）
   base_url: "http://127.0.0.1:11434"
   chat_model: "qwen3.5:9b"
   embed_model: "nomic-embed-text"
+  api_base: "https://api.deepseek.com"      # DeepSeek OpenAI 兼容端点
+  api_key_env: "DEEPSEEK_API_KEY"           # API key 只从环境变量/管理面板读，不写进仓库
+  api_model: "deepseek-chat"
+  api_timeout_seconds: 45
   think: false                    # 必须 false：qwen3.5 默认把内容写进 thinking，content 会为空
   temperature: 0.2
   num_ctx: 8192                   # 8GB 显存下超过此值会明显溢出到 CPU

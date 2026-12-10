@@ -40,6 +40,13 @@ AGENTS: list[dict[str, Any]] = [
         "roles": ["planner"],
         "llm": "none",  # 必须是确定性代码，禁止模型判定
     },
+    {
+        "name": "qa", "label": "问答 Agent", "file": "agents/qa.py",
+        "purpose": "按权限查阅单据、知识库与指标口径，给出带引用的回答；越域问题直接说明边界并留痕",
+        "tools": ["kb.search", "orders.query", "metrics.query"],
+        "roles": ["admin", "ops_director", "loss_manager", "planner", "store_manager", "logistics", "data_engineer"],
+        "llm": "required-optional",  # 模型只负责组织语言；分类与权限过滤是代码
+    },
 ]
 
 TOOLS: list[dict[str, Any]] = [
@@ -47,8 +54,12 @@ TOOLS: list[dict[str, Any]] = [
      "capabilities": ["metrics.view"], "note": "未签发口径不出数（R10）"},
     {"name": "graph.path", "label": "图谱路径", "kind": "read", "scope": "全局只读",
      "capabilities": ["graph.view"], "note": "递归 CTE，最多 3 跳"},
-    {"name": "graph.search", "label": "混合检索", "kind": "read", "scope": "全局只读",
+    {"name": "graph.search", "label": "图谱混合检索", "kind": "read", "scope": "全局只读",
      "capabilities": ["graph.view"], "note": "向量 + FTS5，可降级"},
+    {"name": "kb.search", "label": "知识库检索", "kind": "read", "scope": "按知识域",
+     "capabilities": ["kb.view"], "note": "片段级角色过滤；商务片段仅管理员与损耗经理可见"},
+    {"name": "orders.query", "label": "单据查询", "kind": "read", "scope": "按数据域",
+     "capabilities": ["order.view"], "note": "只读，不产生业务动作"},
     {"name": "inventory.snapshot", "label": "库存快照", "kind": "read", "scope": "按数据域",
      "capabilities": ["dashboard.view"], "note": "只读快照，不回写"},
     {"name": "promo.version", "label": "促销版本", "kind": "read", "scope": "全局只读",
@@ -64,18 +75,27 @@ def registry_payload() -> dict:
     """返回注册表快照。
 
     入参：无。
-    出参：{agents, tools, harness:{registry, tracing, health}}。
+    出参：{agents, tools, harness:{registry, tracing, health, model}}。
     失败时的行为：不抛异常。
     """
 
+    from ..llm import provider  # 局部导入：避免 agents 包在启动早期依赖模型层
+
+    conf = provider.effective()  # 当前生效模型
     return {
-        "agents": AGENTS,  # 四个 Agent
-        "tools": TOOLS,  # 七个工具
+        "agents": AGENTS,  # 五个 Agent
+        "tools": TOOLS,  # 九个工具
         "harness": {
             "registry": "src/app/agents/registry.py",  # 注册表落点
             "tracing": "agent_runs 表：输入摘要、耗时、token、状态",  # 留痕落点
             "health": "/api/health 与 /api/ready",  # 就绪落点
             "sdk_imported": False,  # 未 import 任何 harness 包
+            "model": {
+                "provider": conf["provider"],
+                "provider_label": conf["provider_label"],
+                "model": conf["model"],
+                "note": "本地部署实际接入 Ollama；线上 MVP 使用 DeepSeek API 作为演示模型，两者共用同一套 Agent 与提示词",
+            },
         },
     }
 

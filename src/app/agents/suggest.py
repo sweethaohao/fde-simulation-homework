@@ -10,7 +10,7 @@ import re  # 提取 JSON
 
 from . import registry  # 留痕
 from ..config import settings  # 上限参数
-from ..llm import ollama, prompts  # 模型与提示词
+from ..llm import prompts, provider  # 模型分发层与提示词
 
 F_CODE_RE = re.compile(r"^f\d{2}$")  # 允许引用的 f 编号形态
 
@@ -83,13 +83,13 @@ def run(ctx: dict, fragments: list[dict]) -> dict:
         prompts.build_suggest_user(ctx, fragments, settings.llm.max_context_chars),  # 上下文与片段
     ]
     try:
-        reply = ollama.chat(messages, format_json=True)  # 调用本地模型
-    except ollama.LlmUnavailable as exc:  # 模型不可用 → 规则兜底
+        reply = provider.chat(messages, format_json=True)  # 调用当前生效的模型（本地 Ollama / 线上 DeepSeek）
+    except provider.LlmUnavailable as exc:  # 模型不可用 → 规则兜底
         registry.record_run(
             "llm", agent="suggest", input_summary=f"{ctx.get('store_id')}/{ctx.get('sku_id')}",
             output_summary="LLM 不可用，降级规则基线", status="degraded", detail={"error": str(exc)},
         )
-        return _degraded(ctx, reason=f"本地模型不可用：{str(exc)[:80]}")  # 降级返回
+        return _degraded(ctx, reason=f"模型不可用（{provider.effective()['provider']}）：{str(exc)[:80]}")  # 降级返回
     try:
         parsed = _extract_json(reply["content"])  # 解析
         advice = _validate(parsed, allowed)  # 校验
@@ -104,11 +104,11 @@ def run(ctx: dict, fragments: list[dict]) -> dict:
         "llm", agent="suggest", input_summary=f"{ctx.get('store_id')}/{ctx.get('sku_id')}",
         output_summary=f"建议 {advice['suggestion_qty']} 件，置信 {advice['confidence']}",
         duration_ms=reply["duration_ms"], tokens=reply["tokens"], status="ok",
-        detail={"model": reply["model"], "format": "json"},
+        detail={"model": reply["model"], "provider": reply.get("provider"), "format": "json"},
     )
     return {
         **advice, "source": "llm", "degraded": False,
-        "model": reply["model"], "tokens": reply["tokens"], "duration_ms": reply["duration_ms"],
+        "model": reply["model"], "provider": reply.get("provider"), "tokens": reply["tokens"], "duration_ms": reply["duration_ms"],
     }
 
 

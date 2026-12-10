@@ -20,8 +20,10 @@ from .routers import auth as auth_router  # 认证
 from .routers import dashboard as dashboard_router  # 看板
 from .routers import graph as graph_router  # 图谱
 from .routers import health as health_router  # 健康
+from .routers import kb as kb_router  # 知识库
 from .routers import metrics as metrics_router  # 指标
 from .routers import replenishment as replenishment_router  # 补货
+from .routers import workspace as workspace_router  # 工作台
 from .security import get_jwt_secret  # 启动即校验密钥
 from .services.audit import new_request_id, set_request_id  # 请求链路
 
@@ -115,6 +117,7 @@ def create_app() -> FastAPI:
     for router in (  # 顺序不影响匹配，前缀各自独立
         auth_router.router, health_router.router, dashboard_router.router, metrics_router.router,
         graph_router.router, replenishment_router.router, admin_router.router, audit_router.router,
+        workspace_router.router, kb_router.router,
     ):
         app.include_router(router)  # 装配
 

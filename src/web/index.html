@@ -21,6 +21,10 @@
     </div>
     <!-- 合成数据横幅：所有视图常驻（BUILD_PROMPT 第 10 节） -->
     <div class="banner" id="synthetic-banner">本系统全部数据为合成数据，仅用于演示；不存在下单接口，签核后才产生业务动作</div>
+    <!-- 模型状态：本地 Ollama / 线上 DeepSeek，点开看差异说明 -->
+    <div class="model-pill" id="model-pill" title="本地部署实际接入 Ollama；线上 MVP 使用 DeepSeek API 作为演示模型">
+      <span class="dot" id="model-dot"></span><span id="model-text">模型：检测中…</span>
+    </div>
     <div class="userbox" id="userbox" hidden>
       <span class="user-name" id="user-name">未登录</span>
       <span class="user-role" id="user-role"></span>
@@ -62,13 +66,59 @@
   <!-- 登录后的主壳体：导航 + 四个视图 -->
   <div class="shell" id="shell" hidden>
     <nav class="tabs" id="tabs">
-      <button class="tab active" data-view="dashboard" type="button">诊断看板</button>
+      <button class="tab active" data-view="workspace" type="button">我的工作台</button>
+      <button class="tab" data-view="dashboard" type="button">诊断看板</button>
       <button class="tab" data-view="trace" type="button">图谱溯源</button>
       <button class="tab" data-view="replenish" type="button">建议与签核</button>
+      <button class="tab" data-view="kb" type="button">知识问答</button>
       <button class="tab" data-view="admin" type="button">管理与审计</button>
     </nav>
 
     <main class="content">
+      <!-- 视图零：我的工作台（登录首屏） -->
+      <section class="view active" id="view-workspace">
+        <div class="view-head">
+          <div>
+            <h2>我的工作台</h2>
+            <p class="muted" id="ws-duty">加载中…</p>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="ws-refresh" type="button">刷新</button>
+        </div>
+        <div class="grid grid-2">
+          <div class="panel">
+            <div class="panel-head"><h3>我是谁 · 我的数据域</h3></div>
+            <div id="ws-identity"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>我该做什么</h3><span class="muted small">按你角色的待办，实时计算</span></div>
+            <div id="ws-todos" class="todo-list"></div>
+          </div>
+        </div>
+        <div class="grid grid-2">
+          <div class="panel">
+            <div class="panel-head"><h3>我能做什么</h3><span class="muted small">按钮是否可点，与你看到的权限一致</span></div>
+            <div id="ws-can" class="cap-list"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>我不能做什么 · 为什么</h3><span class="muted small">刻意不给，不是遗漏</span></div>
+            <div id="ws-cannot" class="deny-list"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>我的知识域</h3><span class="muted small">问到域外内容会被直接拒绝，并写审计</span></div>
+          <div id="ws-domains" class="domain-list"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>全角色权限对照</h3><span class="muted small">谁签核、谁下单、谁被禁止，一眼看全</span></div>
+          <div class="table-wrap">
+            <table class="table" id="ws-matrix">
+              <thead><tr><th>角色</th><th>职责</th><th>生成建议</th><th>改量</th><th>提交</th><th>签核</th><th>驳回</th><th>审计</th><th>账号</th><th>模型</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- 视图一：诊断看板 -->
       <section class="view active" id="view-dashboard">
         <div class="view-head">
@@ -252,13 +302,76 @@
         </div>
       </section>
 
-      <!-- 视图四：管理与审计 -->
+      <!-- 视图四：知识问答 -->
+      <section class="view" id="view-kb">
+        <div class="view-head">
+          <div>
+            <h2>知识库问答</h2>
+            <p class="muted">Agent 同时查「单据 + 知识库 + 指标口径」，只给你权限内的那一份；越域会直接说明边界。</p>
+          </div>
+          <div class="form-row">
+            <select id="kb-domain" class="select-sm"><option value="">全部可见域</option></select>
+            <button class="btn btn-ghost btn-sm" id="kb-clear" type="button">清空对话</button>
+          </div>
+        </div>
+        <div class="kb-layout">
+          <!-- 左：我可见的知识域与文档 -->
+          <div class="panel kb-side">
+            <div class="panel-head"><h3>我的知识域</h3><span class="muted small" id="kb-mode"></span></div>
+            <div id="kb-docs" class="kb-docs"></div>
+          </div>
+          <!-- 右：对话 -->
+          <div class="panel kb-main">
+            <div class="kb-log" id="kb-log">
+              <div class="kb-empty muted" id="kb-empty">
+                问点什么：<br />
+                「临时促销生效时为什么不能直接给建议量？」<br />
+                「我可见的单据里有多少待签核？」<br />
+                「缺货率为什么保留两种分母？」
+              </div>
+            </div>
+            <form class="kb-form" id="kb-form">
+              <input id="kb-input" placeholder="按 Enter 发送；问题只会在你的权限范围内被回答" autocomplete="off" />
+              <button class="btn btn-primary" type="submit" id="kb-send">提问</button>
+            </form>
+            <div class="muted small" id="kb-hint">模型未接通时会给出规则回答并标注；接通后回答会带 [1][2] 引用。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图五：管理与审计 -->
       <section class="view" id="view-admin">
         <div class="view-head">
           <div>
             <h2>管理与审计</h2>
             <p class="muted">账号、审计日志与导出、数据就绪度、Agent 注册表、兜底规则；管理员只能查看，不能签核。</p>
           </div>
+        </div>
+        <!-- 模型接入：运行时切换，无需重新部署 -->
+        <div class="panel">
+          <div class="panel-head">
+            <h3>模型接入（仅管理员）</h3>
+            <span class="muted small" id="llm-state">读取中…</span>
+          </div>
+          <p class="muted small">
+            本地部署实际接入 <b>Ollama</b>；线上 MVP 使用 <b>DeepSeek API</b> 作为演示模型。
+            两者共用同一套 Agent 与提示词，切换后立即生效；模型不可达时建议链路自动降级为规则基线。
+          </p>
+          <form class="form-row wrap" id="llm-form" autocomplete="off">
+            <label class="field">
+              <span>来源</span>
+              <select name="provider">
+                <option value="ollama">Ollama 本地</option>
+                <option value="deepseek">DeepSeek API</option>
+              </select>
+            </label>
+            <label class="field grow"><span>端点</span><input name="api_base" placeholder="https://api.deepseek.com" /></label>
+            <label class="field"><span>模型</span><input name="api_model" placeholder="deepseek-chat" /></label>
+            <label class="field grow"><span>API Key</span><input name="api_key" type="password" placeholder="只写不读；留空表示不修改" /></label>
+            <button class="btn btn-primary" type="submit">保存并测试</button>
+            <button class="btn btn-ghost" id="llm-test" type="button">仅测试连通</button>
+          </form>
+          <div class="muted small" id="llm-result"></div>
         </div>
         <!-- 账号管理 -->
         <div class="panel">

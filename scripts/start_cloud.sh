@@ -40,6 +40,23 @@ else
   echo "[cloud] 复用已有数据库：$DB"
 fi
 
+# 5.1) 知识库：表为空则灌（切片 1–2 秒；线上无嵌入模型，走 FTS5 关键词检索）
+KB_ROWS=$("$PY" - <<PY
+import sqlite3
+try:
+    conn = sqlite3.connect("$DB")
+    print(conn.execute("select count(*) from kb_chunks").fetchone()[0])
+except Exception:
+    print(0)
+PY
+)
+if [ "${KB_ROWS:-0}" = "0" ]; then
+  echo "[cloud] 知识库为空，灌入文档片段（不生成向量）"
+  "$PY" scripts/seed_kb.py --db "$DB" --no-embed || echo "[cloud] 知识库灌入失败，问答将只返回单据与指标事实"
+else
+  echo "[cloud] 复用已有知识库：${KB_ROWS} 条片段"
+fi
+
 PORT="${PORT:-8000}"
 echo "[cloud] 启动 http://0.0.0.0:${PORT} （单 worker）"
 

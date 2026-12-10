@@ -26,6 +26,18 @@ DIAGNOSE_SYSTEM = """你是门店缺货诊断助手。只输出一个 JSON 对�
 数字只能来自用户给出的统计，不要自行补充或估算。"""
 
 
+QA_SYSTEM = """你是「拾光连锁」补货协同系统的知识问答助手，服务对象是当前登录的这一位同事。
+
+回答规则（按优先级）：
+1. 只依据用户消息里给出的【知识库片段】【单据事实】【指标事实】作答；没有依据就说「现有资料里没有这条」，
+   并说明该找谁确认（角色名），不要编造数字、单号、f 编号或制度条款。
+2. 引用片段时在句末标 [1]、[2]，编号对应片段前的序号；不要引用没给出的片段。
+3. 回答控制在 200 字内，先说结论，再说依据，最后给下一步动作。
+4. 用户问的单据不在其数据域内，或问的知识不在其知识域内时，直接说明「这不在你的权限范围内」，
+   并指出该由哪个角色处理，不要猜测内容。
+5. 你不能下单、不能签核、不能改建议量；只能解释、查询与建议下一步。"""
+
+
 def build_suggest_user(context: dict, fragments: list[dict], max_chars: int) -> dict:
     """构造建议请求的用户消息。
 
@@ -79,3 +91,48 @@ def build_diagnose_user(context: dict) -> dict:
             "请按这三类拆分并给出简要诊断，只输出 JSON。"
         ),
     }
+
+
+def build_qa_user(question: str, user: dict, kb_items: list[dict], order_facts: dict | None,
+                  metric_facts: list[dict], max_chars: int) -> dict:
+    """构造问答请求的用户消息。
+
+    入参：question 用户问题；user 当前用户；kb_items 知识片段；order_facts 单据事实（可为空）；
+          metric_facts 指标事实；max_chars 片段总字符上限。
+    出参：{"role":"user","content":...}。
+    失败时的行为：不抛异常；超限片段截断，保证总长可控。
+    """
+
+    lines: list[str] = []
+    lines.append(f"【提问人】{user.get('display_name')}（{user.get('role')}，"
+                 f"数据域 {user.get('scope_type')}:{user.get('scope_value') or '全部'}）")
+    lines.append(f"【问题】{question}")
+    if order_facts:
+        lines.append("【单据事实】（已按提问人数据域裁剪）")
+        lines.append(
+            f"可见单据共 {order_facts.get('total', 0)} 张：草稿 {order_facts.get('DRAFT', 0)}、"
+            f"待签核 {order_facts.get('PENDING_SIGN', 0)}、已签核 {order_facts.get('SIGNED', 0)}、"
+            f"已驳回 {order_facts.get('REJECTED', 0)}、兜底停止 {order_facts.get('STOPPED', 0)}"
+        )
+        for row in order_facts.get("recent", [])[:5]:
+            lines.append(
+                f"- {row.get('biz_no')} {row.get('store_id')}/{row.get('sku_id')} "
+                f"{row.get('biz_date')} 状态 {row.get('status')} 最终量 {row.get('final_qty')} "
+                f"原因 {row.get('reason') or '—'}"
+            )
+    if metric_facts:
+        lines.append("【指标事实】")
+        for m in metric_facts[:6]:
+            state = f"已签发（{m.get('signed_by')}）" if m.get("signed_by") else f"未签发，待 {m.get('required_signer')}"
+            lines.append(f"- {m.get('name')}：{state}")
+    if kb_items:
+        lines.append("【知识库片段】")
+        used = 0
+        for idx, item in enumerate(kb_items, start=1):
+            text = f"[{idx}] {item.get('doc_title')} · {item.get('heading')}：{item.get('text', '')[:600]}"
+            if used + len(text) > max_chars:
+                break
+            lines.append(text)
+            used += len(text)
+    lines.append("【任务】按系统提示回答，200 字内，标注引用编号。")
+    return {"role": "user", "content": "\n".join(lines)}
