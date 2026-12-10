@@ -296,7 +296,9 @@ button, input, select { font: inherit; } /* 表单继承字体 */
 .todo-body { display: flex; flex-direction: column; flex: 1; } /* 标题 + 说明 */
 .todo-go { font-size: 12px; color: var(--info); white-space: nowrap; } /* 跳转提示 */
 .cap-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; } /* 能力清单两列 */
-.cap-item { display: grid; grid-template-columns: 30px 1fr; gap: 2px 8px; align-items: center; font-size: 13px; } /* 徽标 + 名称，说明另起一行 */
+.cap-item { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; font-size: 13px; } /* 徽标 + 名称，说明另起一行 */
+.cap-item .badge { white-space: nowrap; } /* 徽标不竖排换行 */
+.deny-item .badge { white-space: nowrap; } /* 同上 */
 .cap-item .muted { grid-column: 2; } /* 说明对齐名称 */
 .deny-list { display: grid; gap: 10px; } /* 禁止项 */
 .deny-item { border-left: 3px solid var(--bad); padding-left: 10px; display: grid; gap: 2px; font-size: 13px; } /* 红条标注 */

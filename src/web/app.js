@@ -768,11 +768,11 @@ async function loadWorkspace() { // 无入参
     : '<p class="muted">当前没有与你角色相关的待办。</p>'; // 待办
   $$("#ws-todos .todo-item").forEach((btn) => { btn.onclick = () => switchView(btn.dataset.view); }); // 点击跳转
   $("#ws-can").innerHTML = (d.capabilities || []).map((c) => `<div class="cap-item">
-      <span class="badge good">可</span><strong>${esc(c.label)}</strong>
-      <span class="muted small">${esc(c.desc)}</span></div>`).join("") || '<p class="muted">未授予任何动作。</p>'; // 能力
+      <span class="badge good">已授权</span><strong>${esc(c.label)}</strong>
+      <span class="muted small">${esc(c.desc)}</span></div>`).join("") || '<p class="muted">本角色暂无被授予的动作。</p>'; // 能力
   $("#ws-cannot").innerHTML = (d.denied || []).map((c) => `<div class="deny-item">
-      <span class="badge bad">不可</span><strong>${esc(c.what)}</strong>
-      <div class="muted small">${esc(c.why)}</div></div>`).join("") || '<p class="muted">没有额外限制。</p>'; // 禁止项
+      <span class="badge bad">不属于</span><strong>${esc(c.what)}</strong>
+      <div class="muted small">${esc(c.why)}</div></div>`).join("") || '<p class="muted">本角色没有额外限制项。</p>'; // 禁止项
   $("#ws-domains").innerHTML = (d.kb_domains || []).map((k) => `<button class="domain-item" type="button" data-domain="${esc(k.domain)}">
       <strong>${esc(k.label)}</strong><span class="muted small">${Number(k.doc_count) || 0} 份文档</span></button>`).join("") || '<p class="muted">无可见知识域。</p>'; // 知识域
   $$("#ws-domains .domain-item").forEach((btn) => { btn.onclick = () => { switchView("kb"); $("#kb-domain").value = btn.dataset.domain; loadKb(); }; }); // 跳到问答并带上域
